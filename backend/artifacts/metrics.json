@@ -1,0 +1,77 @@
+{
+  "model": "LinearRegression",
+  "target": "future product-month gross revenue",
+  "split": "chronological",
+  "train_months": [
+    "2010-01",
+    "2010-02",
+    "2010-03",
+    "2010-04",
+    "2010-05",
+    "2010-06",
+    "2010-07",
+    "2010-08",
+    "2010-09",
+    "2010-10",
+    "2010-11",
+    "2010-12",
+    "2011-01",
+    "2011-02",
+    "2011-03",
+    "2011-04",
+    "2011-05",
+    "2011-06",
+    "2011-07",
+    "2011-08"
+  ],
+  "test_months": [
+    "2011-09",
+    "2011-10",
+    "2011-11"
+  ],
+  "train_rows": 57077,
+  "test_rows": 9314,
+  "features": [
+    "rev_lag_1",
+    "rev_lag_2",
+    "rev_lag_3",
+    "rev_lag_12",
+    "units_lag_1",
+    "orders_lag_1",
+    "rev_roll_3",
+    "month"
+  ],
+  "naive_baseline": {
+    "rule": "previous month product revenue",
+    "mae": 210.9954,
+    "rmse": 668.1027,
+    "r2": 0.5463
+  },
+  "linear_regression": {
+    "mae": 198.5367,
+    "rmse": 658.5177,
+    "r2": 0.5592
+  },
+  "monthly_holdout": [
+    {
+      "year_month": "2011-09",
+      "actual": 990761.0,
+      "linear_prediction": 765731.2358943062,
+      "naive_prediction": 720968.89
+    },
+    {
+      "year_month": "2011-10",
+      "actual": 1025645.1900000001,
+      "linear_prediction": 1035211.1097714318,
+      "naive_prediction": 1051003.58
+    },
+    {
+      "year_month": "2011-11",
+      "actual": 1442110.75,
+      "linear_prediction": 1211781.0390123825,
+      "naive_prediction": 1081514.1
+    }
+  ],
+  "uncertainty": "This is a linear estimate of next-month product gross revenue from recent sales, a year-ago lag, and a month index. December 2011 is excluded from training and testing because the extract ends on 9 December. The model does not observe stock-outs, promotions, or cost. Errors are larger for intermittent SKUs. Holdout MAE, RMSE, and R\u00b2 describe those three later months only and are not a guarantee for later periods. If the naive previous-month baseline is close, product revenue is persistent and the linear model adds limited extra signal. The dataset has no profit field, so these numbers are not profit forecasts.",
+  "metric_basis": "gross_revenue_no_cogs"
+}
