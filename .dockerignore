@@ -1,0 +1,11 @@
+.git
+.venv
+frontend/node_modules
+frontend/dist
+**/__pycache__
+**/.ipynb_checkpoints
+data/online_retail_II.csv
+data/raw
+data/processed
+backend/faiss_index
+.env

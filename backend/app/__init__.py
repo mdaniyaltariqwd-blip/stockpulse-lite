@@ -1,0 +1,1 @@
+"""StockPulse Lite FastAPI application."""
