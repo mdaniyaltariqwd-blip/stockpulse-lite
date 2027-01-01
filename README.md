@@ -115,7 +115,7 @@ The linear model is slightly better than the naive baseline on this holdout. Pro
 
 ## Screenshots
 
-Overview KPIs loaded from the backend:
+Redesigned overview with KPIs and monthly charts loaded from the backend:
 
 ![Overview KPIs](docs/screenshots/overview.png)
 
