@@ -11,26 +11,41 @@ function url(path, params) {
   return qs ? `${target}?${qs}` : target
 }
 
-export async function getJson(path, params) {
-  const response = await fetch(url(path, params))
+async function readError(response) {
+  const text = await response.text()
+  try {
+    const payload = JSON.parse(text)
+    if (typeof payload.detail === 'string') return payload.detail
+  } catch {
+    // The API sometimes returns a plain-text error body.
+  }
+  return text || `Request failed: ${response.status}`
+}
+
+async function request(path, options) {
+  let response
+  try {
+    response = await fetch(path, options)
+  } catch {
+    throw new Error('The analytics API did not respond. Check that the backend is running.')
+  }
   if (!response.ok) {
-    const detail = await response.text()
-    throw new Error(detail || `Request failed: ${response.status}`)
+    if (response.status >= 500) throw new Error('The analytics API did not respond. Check that the backend is running.')
+    throw new Error(await readError(response))
   }
   return response.json()
 }
 
+export async function getJson(path, params) {
+  return request(url(path, params))
+}
+
 export async function postJson(path, body) {
-  const response = await fetch(url(path), {
+  return request(url(path), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
-  if (!response.ok) {
-    const detail = await response.text()
-    throw new Error(detail || `Request failed: ${response.status}`)
-  }
-  return response.json()
 }
 
 export function exportUrl(params) {

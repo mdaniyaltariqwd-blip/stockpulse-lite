@@ -63,6 +63,10 @@ def retrieve(question: str, k: int = 4) -> list[dict[str, Any]]:
 
 
 def is_metric_question(question: str) -> bool:
+    if re.search(r"\b(what does|definition|define|mean)\b", question, re.IGNORECASE) and not re.search(
+        r"\b(total|how much|how many)\b", question, re.IGNORECASE
+    ):
+        return False
     return bool(METRIC_PATTERNS.search(question))
 
 
@@ -130,14 +134,61 @@ def analytics_answer(question: str) -> dict[str, Any]:
     return {"answer": answer, "analytics": data, "sources": sources}
 
 
+def _plain(text: str) -> str:
+    pieces: list[str] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or set(line) <= set("|-: "):
+            continue
+        if line.startswith("#"):
+            continue
+        line = line.replace("`", "").replace("|", " ").replace(" * ", " × ")
+        line = re.sub(r"^[-*]\s+", "", line)
+        line = re.sub(r"[*_]+", "", line)
+        line = " ".join(line.split())
+        if line and line[-1] not in ".!?":
+            line += "."
+        pieces.append(line)
+    if not pieces:
+        return " ".join(text.replace("`", "").split())
+    return " ".join(pieces)
+
+
+def _excerpt(text: str, limit: int = 180) -> str:
+    plain = _plain(text)
+    if len(plain) <= limit:
+        return plain
+    cut = plain[:limit].rsplit(" ", 1)[0].rstrip(".,;:")
+    return f"{cut}…"
+
+
+def _sentences(text: str) -> list[str]:
+    plain = _plain(text)
+    parts = re.split(r"(?<=[.!?])\s+", plain)
+    return [part.strip() for part in parts if len(part.strip()) >= 40]
+
+
 def _compose_knowledge_answer(question: str, passages: list[dict[str, Any]]) -> str:
     if not passages:
         return "I could not find a matching passage in the retail knowledge base."
-    bullets = []
-    for item in passages[:3]:
-        snippet = " ".join(item["snippet"].split())
-        bullets.append(f"{snippet} [{item['source']}]")
-    return " ".join(bullets)
+    stop = {"what", "does", "mean", "with", "from", "that", "this", "have", "about"}
+    terms = {word for word in re.findall(r"[a-z0-9]+", question.lower()) if len(word) > 3 and word not in stop}
+    ranked: list[tuple[int, str]] = []
+    for item in passages:
+        for sentence in _sentences(item["snippet"]):
+            words = set(re.findall(r"[a-z0-9]+", sentence.lower()))
+            ranked.append((len(terms & words), sentence))
+    ranked.sort(key=lambda pair: pair[0], reverse=True)
+    chosen: list[str] = []
+    for score, sentence in ranked:
+        if score <= 0 or sentence in chosen:
+            continue
+        chosen.append(sentence)
+        if len(chosen) == 2:
+            break
+    if chosen:
+        return " ".join(chosen)
+    return _excerpt(passages[0]["snippet"], 240)
 
 
 def _maybe_llm(question: str, draft: str, passages: list[dict[str, Any]]) -> str:
@@ -160,22 +211,24 @@ def _maybe_llm(question: str, draft: str, passages: list[dict[str, Any]]) -> str
 
 def ask(question: str) -> dict[str, Any]:
     passages = retrieve(question)
-    sources = [{"source": p["source"], "snippet": p["snippet"][:280], "score": p["score"]} for p in passages]
+    sources = [{"source": p["source"], "snippet": _excerpt(p["snippet"]), "score": p["score"]} for p in passages]
     used_analytics = False
     analytics_payload = None
 
     if is_metric_question(question):
         computed = analytics_answer(question)
         draft = computed["answer"]
-        sources = computed["sources"] + sources
+        sources = [
+            {**item, "snippet": _excerpt(item.get("snippet", ""))}
+            for item in computed["sources"]
+        ] + sources
         analytics_payload = computed["analytics"]
         used_analytics = True
-        if passages:
-            draft += "\n\nDefinition context: " + _compose_knowledge_answer(question, passages)
     else:
         draft = _compose_knowledge_answer(question, passages)
 
-    draft += "\n\nProfit is not available: Online Retail II has no cost column."
+    if "profit" not in draft.lower():
+        draft += "\n\nProfit is not available: Online Retail II has no cost column."
     answer = _maybe_llm(question, draft, passages)
     return {
         "question": question,
