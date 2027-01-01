@@ -35,6 +35,11 @@ export function answerBlocks(value) {
     .filter((lines) => lines.length)
 }
 
+export function shortLabel(value, limit = 16) {
+  const text = String(value || '')
+  return text.length > limit ? `${text.slice(0, limit - 1)}…` : text
+}
+
 export function sourceLabel(source) {
   const labels = {
     'analytics API': 'Analytics API',

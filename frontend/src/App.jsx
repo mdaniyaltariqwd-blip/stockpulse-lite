@@ -12,7 +12,7 @@ import {
   YAxis,
 } from 'recharts'
 import { exportUrl, getJson, postJson } from './api'
-import { answerBlocks, compactMoney, money, monthLabel, plainText, sourceLabel } from './format'
+import { answerBlocks, compactMoney, money, monthLabel, plainText, shortLabel, sourceLabel } from './format'
 import './index.css'
 
 const PAGES = [
@@ -27,6 +27,22 @@ const PAGES = [
 ]
 
 const CHART = { accent: '#0f6e56', navy: '#1f4e79', amber: '#b45309', ink: '#17352f' }
+
+function CategoryTick({ x, y, payload, limit = 18 }) {
+  const full = String(payload?.value || '')
+  return (
+    <text x={x} y={y} dy={4} textAnchor="end" fill="#1b2421" fontSize={limit <= 14 ? 10 : 11}>
+      <title>{full}</title>
+      {shortLabel(full, limit)}
+    </text>
+  )
+}
+
+function productAxis(narrow, compact) {
+  if (narrow) return { width: 112, limit: 14 }
+  if (compact) return { width: 168, limit: 22 }
+  return { width: 196, limit: 26 }
+}
 
 function ChartTooltip({ active, payload, label, moneyKeys = [] }) {
   if (!active || !payload?.length) return null
@@ -89,12 +105,27 @@ function Status({ loading, error, empty, emptyText, children }) {
   return children
 }
 
+function useNarrow(query = '(max-width: 720px)') {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
+  useEffect(() => {
+    const media = window.matchMedia(query)
+    const update = () => setMatches(media.matches)
+    update()
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [query])
+  return matches
+}
+
 export default function App() {
   const [page, setPage] = useState('overview')
+  const [navOpen, setNavOpen] = useState(false)
   const [bounds, setBounds] = useState({ min: '', max: '' })
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
   const [error, setError] = useState('')
+  const narrow = useNarrow()
+  const compact = useNarrow('(max-width: 1100px)')
 
   useEffect(() => {
     getJson('/api/meta')
@@ -106,20 +137,40 @@ export default function App() {
       .catch((err) => setError(err.message))
   }, [])
 
+  useEffect(() => {
+    function onKey(event) {
+      if (event.key === 'Escape') setNavOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   const range = useMemo(() => ({ start, end }), [start, end])
   const rangeInvalid = Boolean(start && end && start > end)
   const datesReady = Boolean(start && end && start <= end)
-  const filterProps = { range, start, end, setStart, setEnd, bounds, datesReady, rangeInvalid }
+  const filterProps = { range, start, end, setStart, setEnd, bounds, datesReady, rangeInvalid, narrow, compact }
+
+  function openPage(id) {
+    setPage(id)
+    setNavOpen(false)
+  }
 
   return (
-    <div className="shell">
-      <aside className="nav">
+    <div className={navOpen ? 'shell nav-open' : 'shell'}>
+      <header className="mobile-bar">
+        <strong>StockPulse Lite</strong>
+        <button className="menu-button" type="button" aria-expanded={navOpen} aria-controls="app-nav" onClick={() => setNavOpen((open) => !open)}>
+          {navOpen ? 'Close' : 'Menu'}
+        </button>
+      </header>
+      {navOpen && <button className="nav-backdrop" type="button" aria-label="Close navigation" onClick={() => setNavOpen(false)} />}
+      <aside className="nav" id="app-nav">
         <div className="brand">
           <strong>StockPulse Lite</strong>
           <span>Retail sales intelligence</span>
         </div>
         {PAGES.map(([id, label, hint]) => (
-          <button key={id} className={page === id ? 'active' : ''} onClick={() => setPage(id)}>
+          <button key={id} className={page === id ? 'active' : ''} onClick={() => openPage(id)}>
             {label}
             <small>{hint}</small>
           </button>
@@ -142,7 +193,7 @@ export default function App() {
   )
 }
 
-function Overview({ range, start, end, setStart, setEnd, bounds, datesReady, rangeInvalid }) {
+function Overview({ range, start, end, setStart, setEnd, bounds, datesReady, rangeInvalid, narrow, compact }) {
   const [summary, setSummary] = useState(null)
   const [trends, setTrends] = useState([])
   const [loading, setLoading] = useState(true)
@@ -181,10 +232,10 @@ function Overview({ range, start, end, setStart, setEnd, bounds, datesReady, ran
                 <h3>Monthly revenue</h3>
                 <div className="chart">
                   <ResponsiveContainer>
-                    <LineChart data={trends} margin={{ top: 8, right: 12, left: 4, bottom: 8 }}>
+                    <LineChart data={trends} margin={{ top: 8, right: 28, left: 0, bottom: 4 }}>
                       <CartesianGrid stroke="#ece6db" vertical={false} />
-                      <XAxis dataKey="year_month" tickFormatter={monthLabel} interval={Math.max(0, Math.ceil(trends.length / 8) - 1)} tick={{ fill: '#5d6a64', fontSize: 12 }} />
-                      <YAxis tickFormatter={compactMoney} tick={{ fill: '#5d6a64', fontSize: 12 }} width={64} />
+                      <XAxis dataKey="year_month" tickFormatter={monthLabel} interval={Math.max(0, Math.ceil(trends.length / (narrow || compact ? 4 : 7)) - 1)} tick={{ fill: '#5d6a64', fontSize: narrow ? 11 : 12 }} />
+                      <YAxis tickFormatter={compactMoney} tick={{ fill: '#5d6a64', fontSize: narrow ? 11 : 12 }} width={narrow ? 46 : 58} />
                       <Tooltip content={<ChartTooltip moneyKeys={['revenue']} />} />
                       <Line type="monotone" dataKey="revenue" name="Revenue" stroke={CHART.accent} strokeWidth={2.5} dot={false} />
                     </LineChart>
@@ -195,10 +246,10 @@ function Overview({ range, start, end, setStart, setEnd, bounds, datesReady, ran
                 <h3>Monthly orders</h3>
                 <div className="chart">
                   <ResponsiveContainer>
-                    <BarChart data={trends} margin={{ top: 8, right: 12, left: 4, bottom: 8 }}>
+                    <BarChart data={trends} margin={{ top: 8, right: 28, left: 0, bottom: 4 }}>
                       <CartesianGrid stroke="#ece6db" vertical={false} />
-                      <XAxis dataKey="year_month" tickFormatter={monthLabel} interval={Math.max(0, Math.ceil(trends.length / 6) - 1)} tick={{ fill: '#5d6a64', fontSize: 12 }} />
-                      <YAxis tick={{ fill: '#5d6a64', fontSize: 12 }} width={48} />
+                      <XAxis dataKey="year_month" tickFormatter={monthLabel} interval={Math.max(0, Math.ceil(trends.length / (narrow || compact ? 4 : 6)) - 1)} tick={{ fill: '#5d6a64', fontSize: narrow ? 11 : 12 }} />
+                      <YAxis tick={{ fill: '#5d6a64', fontSize: narrow ? 11 : 12 }} width={narrow ? 36 : 44} />
                       <Tooltip content={<ChartTooltip />} />
                       <Bar dataKey="orders" name="Orders" fill={CHART.navy} radius={[6, 6, 0, 0]} />
                     </BarChart>
@@ -214,7 +265,8 @@ function Overview({ range, start, end, setStart, setEnd, bounds, datesReady, ran
   )
 }
 
-function Products({ range, start, end, setStart, setEnd, bounds, datesReady, rangeInvalid }) {
+function Products({ range, start, end, setStart, setEnd, bounds, datesReady, rangeInvalid, narrow, compact }) {
+  const axis = productAxis(narrow, compact)
   const [top, setTop] = useState([])
   const [watch, setWatch] = useState([])
   const [search, setSearch] = useState('')
@@ -254,7 +306,7 @@ function Products({ range, start, end, setStart, setEnd, bounds, datesReady, ran
                 <BarChart data={top} layout="vertical" margin={{ top: 4, right: 16, left: 8, bottom: 4 }}>
                   <CartesianGrid stroke="#ece6db" horizontal={false} />
                   <XAxis type="number" tickFormatter={compactMoney} tick={{ fill: '#5d6a64', fontSize: 12 }} />
-                  <YAxis type="category" dataKey="label" width={168} tick={{ fill: '#1b2421', fontSize: 11 }} />
+                  <YAxis type="category" dataKey="label" width={axis.width} tick={<CategoryTick limit={axis.limit} />} />
                   <Tooltip content={<ChartTooltip moneyKeys={['revenue']} />} />
                   <Bar dataKey="revenue" name="Revenue" fill={CHART.accent} radius={[0, 6, 6, 0]} />
                 </BarChart>
@@ -265,7 +317,8 @@ function Products({ range, start, end, setStart, setEnd, bounds, datesReady, ran
             <h3>Low-performing watchlist</h3>
             {watch.length === 0 ? <div className="state">No watchlist products match this search.</div> : (
               <div className="table-wrap">
-                <table>
+                <p className="scroll-hint">Swipe sideways to see every column.</p>
+                <table className="watch-table">
                   <thead><tr><th>Product</th><th className="num">Revenue</th><th className="num">Orders</th></tr></thead>
                   <tbody>
                     {watch.map((item) => (
@@ -282,7 +335,8 @@ function Products({ range, start, end, setStart, setEnd, bounds, datesReady, ran
   )
 }
 
-function Countries({ range, start, end, setStart, setEnd, bounds, datesReady, rangeInvalid }) {
+function Countries({ range, start, end, setStart, setEnd, bounds, datesReady, rangeInvalid, narrow }) {
+  const countryWidth = narrow ? 100 : 118
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -308,7 +362,7 @@ function Countries({ range, start, end, setStart, setEnd, bounds, datesReady, ra
                 <BarChart data={items} layout="vertical" margin={{ top: 4, right: 16, left: 8, bottom: 4 }}>
                   <CartesianGrid stroke="#ece6db" horizontal={false} />
                   <XAxis type="number" tickFormatter={compactMoney} tick={{ fill: '#5d6a64', fontSize: 12 }} />
-                  <YAxis type="category" dataKey="country" width={118} tick={{ fill: '#1b2421', fontSize: 12 }} />
+                  <YAxis type="category" dataKey="country" width={countryWidth} tick={{ fill: '#1b2421', fontSize: narrow ? 11 : 12 }} />
                   <Tooltip content={<ChartTooltip moneyKeys={['revenue']} />} />
                   <Bar dataKey="revenue" name="Revenue" fill={CHART.accent} radius={[0, 6, 6, 0]} />
                 </BarChart>
@@ -322,7 +376,7 @@ function Countries({ range, start, end, setStart, setEnd, bounds, datesReady, ra
                 <BarChart data={items.filter((item) => item.country !== 'United Kingdom')} layout="vertical" margin={{ top: 4, right: 16, left: 8, bottom: 4 }}>
                   <CartesianGrid stroke="#ece6db" horizontal={false} />
                   <XAxis type="number" tickFormatter={compactMoney} tick={{ fill: '#5d6a64', fontSize: 12 }} />
-                  <YAxis type="category" dataKey="country" width={108} tick={{ fill: '#1b2421', fontSize: 12 }} />
+                  <YAxis type="category" dataKey="country" width={countryWidth} tick={{ fill: '#1b2421', fontSize: narrow ? 11 : 12 }} />
                   <Tooltip content={<ChartTooltip moneyKeys={['revenue']} />} />
                   <Bar dataKey="revenue" name="Revenue" fill={CHART.navy} radius={[0, 6, 6, 0]} />
                 </BarChart>
@@ -332,8 +386,9 @@ function Countries({ range, start, end, setStart, setEnd, bounds, datesReady, ra
         </div>
         <div className="card" style={{ marginTop: 16 }}>
           <h3>Country totals</h3>
+          <p className="scroll-hint">Swipe sideways to see every column.</p>
           <div className="table-wrap">
-            <table>
+            <table className="country-table">
               <thead><tr><th>Country</th><th className="num">Revenue</th><th className="num">Orders</th><th className="num">Share</th></tr></thead>
               <tbody>
                 {items.map((item) => (
@@ -353,7 +408,7 @@ function Countries({ range, start, end, setStart, setEnd, bounds, datesReady, ra
   )
 }
 
-function Customers({ range, start, end, setStart, setEnd, bounds, datesReady, rangeInvalid }) {
+function Customers({ range, start, end, setStart, setEnd, bounds, datesReady, rangeInvalid, narrow }) {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -405,7 +460,7 @@ function Customers({ range, start, end, setStart, setEnd, bounds, datesReady, ra
                   <ResponsiveContainer>
                     <BarChart data={data.order_value_bins} margin={{ top: 8, right: 12, left: 4, bottom: 8 }}>
                       <CartesianGrid stroke="#ece6db" vertical={false} />
-                      <XAxis dataKey="bin" tick={{ fill: '#5d6a64', fontSize: 12 }} />
+                      <XAxis dataKey="bin" interval={0} angle={narrow ? -30 : 0} textAnchor={narrow ? 'end' : 'middle'} height={narrow ? 58 : 30} tick={{ fill: '#5d6a64', fontSize: narrow ? 10 : 12 }} />
                       <YAxis tick={{ fill: '#5d6a64' }} />
                       <Tooltip content={<ChartTooltip />} />
                       <Bar dataKey="orders" name="Orders" fill={CHART.accent} radius={[6, 6, 0, 0]} />
@@ -453,8 +508,9 @@ function Tables({ range, start, end, setStart, setEnd, bounds, datesReady, range
       </div>
       <Status loading={!rangeInvalid && (loading || !datesReady)} error={rangeInvalid ? 'Start date must be on or before the end date.' : error} empty={!loading && payload.items.length === 0}>
         <div className="card">
+          <p className="scroll-hint">Swipe sideways to see every column.</p>
           <div className="table-wrap">
-            <table>
+            <table className="data-table">
               <thead>
                 {tab === 'products' ? (
                   <tr><th>Code</th><th>Description</th><th className="num">Revenue</th><th className="num">Units</th><th className="num">Orders</th></tr>
@@ -515,8 +571,8 @@ function Estimate() {
                 <ResponsiveContainer>
                   <LineChart data={data.monthly_holdout} margin={{ top: 8, right: 16, left: 4, bottom: 8 }}>
                     <CartesianGrid stroke="#ece6db" vertical={false} />
-                    <XAxis dataKey="year_month" tickFormatter={monthLabel} tick={{ fill: '#5d6a64' }} />
-                    <YAxis tickFormatter={compactMoney} tick={{ fill: '#5d6a64' }} width={64} />
+                    <XAxis dataKey="year_month" tickFormatter={monthLabel} interval="preserveStartEnd" tick={{ fill: '#5d6a64', fontSize: 11 }} />
+                    <YAxis tickFormatter={compactMoney} tick={{ fill: '#5d6a64', fontSize: 11 }} width={52} />
                     <Tooltip content={<ChartTooltip moneyKeys={['actual', 'linear_prediction', 'naive_prediction']} />} />
                     <Legend />
                     <Line type="monotone" dataKey="actual" name="Actual" stroke={CHART.ink} strokeWidth={2.5} />
@@ -528,8 +584,9 @@ function Estimate() {
             </div>
             <div className="card" style={{ marginTop: 16 }}>
               <h3>Next-month product estimates</h3>
+              <p className="scroll-hint">Swipe sideways to see every column.</p>
               <div className="table-wrap">
-                <table>
+                <table className="estimate-table">
                   <thead><tr><th>Product</th><th className="num">Last month</th><th className="num">Estimate</th></tr></thead>
                   <tbody>
                     {data.next_month_products.map((item) => (
@@ -643,15 +700,18 @@ function ReportBody({ markdown }) {
         if (block.type === 'h2') return <h3 key={index}>{block.text}</h3>
         if (block.type === 'table') {
           return (
-            <div className="table-wrap" key={index}>
-              <table>
-                <thead><tr>{block.rows[0]?.map((cell, cellIndex) => <th key={cell} className={cellIndex > 1 ? 'num' : ''}>{cell}</th>)}</tr></thead>
-                <tbody>
-                  {block.rows.slice(1).map((row, rowIndex) => (
-                    <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex} className={cellIndex > 1 ? 'num' : ''}>{cell}</td>)}</tr>
-                  ))}
-                </tbody>
-              </table>
+            <div key={index}>
+              <p className="scroll-hint">Swipe sideways to see every column.</p>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr>{block.rows[0]?.map((cell, cellIndex) => <th key={cell} className={cellIndex > 1 ? 'num' : ''}>{cell}</th>)}</tr></thead>
+                  <tbody>
+                    {block.rows.slice(1).map((row, rowIndex) => (
+                      <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex} className={cellIndex > 1 ? 'num' : ''}>{cell}</td>)}</tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )
         }
